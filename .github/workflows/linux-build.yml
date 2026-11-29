@@ -31,7 +31,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Linux build dependencies
         run: |
@@ -56,7 +56,7 @@ jobs:
       - name: Restore Flutter ${{ inputs.flutter-version }} (ARM64) cache
         if: matrix.arch == 'arm64'
         id: flutter-arm64-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/flutter
           key: flutter-${{ runner.os }}-arm64-${{ inputs.flutter-version }}
@@ -162,7 +162,7 @@ jobs:
           ls -lh "${OUT_DIR}"
 
       - name: Upload Linux build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: FediCaption-linux-${{ matrix.arch }}
           path: |

@@ -31,7 +31,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Flutter ${{ inputs.flutter-version }} (x64)
         if: matrix.arch == 'x64'
@@ -45,7 +45,7 @@ jobs:
       - name: Restore Flutter ${{ inputs.flutter-version }} (ARM64) cache
         if: matrix.arch == 'arm64'
         id: flutter-arm64-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/flutter
           key: flutter-${{ runner.os }}-arm64-${{ inputs.flutter-version }}
@@ -107,7 +107,7 @@ jobs:
           Get-ChildItem $outDir
 
       - name: Upload Windows build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: FediCaption-windows-${{ matrix.arch }}
           path: |

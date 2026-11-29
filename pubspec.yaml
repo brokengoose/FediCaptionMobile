@@ -20,30 +20,26 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   intl: any
-  material_ui: ^1.1.0
-  http: ^1.2.2
+  material_ui: ^1.11.1
+  http: ^1.6.0
   flutter_secure_storage: ^11.2.0
-  shared_preferences: ^2.3.2
+  shared_preferences: ^2.5.6
   flutter_web_auth_2: ^6.1.0
-  url_launcher: ^6.3.1
-  image_picker: ^1.1.2
-  file_picker: ^13.4.0
-  flutter_tts: ^4.2.0
+  url_launcher: ^6.3.3
+  image_picker: ^1.2.4
+  file_picker: ^13.4.1
+  flutter_tts: ^4.2.5
   edge_gen_ai: ^0.4.0
-  # Held on 0.13.x: 1.0+ ships its iOS side via Swift Package Manager, which
-  # bypasses the ios/LocalPods no-op stubs and pulls the full ML Kit binaries
-  # (from GitHub) into the iOS app, which translates with Apple frameworks
-  # instead. Upgrade together with a plan for the iOS stubs.
-  google_mlkit_translation: ^0.13.0
+  google_mlkit_translation: ^1.0.3
   get_thumbnail_video: ^0.7.3
-  video_player: ^2.9.2
-  video_player_win: ^3.1.0
+  video_player: ^2.14.1
+  video_player_win: ^3.3.2
   video_player_media_kit: ^2.0.0
   media_kit_libs_linux: ^1.2.1
-  html: ^0.15.4
-  image: ^4.3.0
-  path: ^1.9.0
-  path_provider: ^2.1.5
+  html: ^0.15.7
+  image: ^4.13.1
+  path: ^1.9.1
+  path_provider: ^2.1.6
   share_plus: ^13.3.1
 
 dev_dependencies:
