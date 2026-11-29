@@ -320,7 +320,8 @@ void main() {
           ],
         );
 
-        // Timeline card (enableReadAloud: false) must not render top Read Aloud FilledButton.
+        // Timeline card (enableReadAloud: false) must not render any Read Aloud button,
+        // even when media attachments include alt-text.
         await tester.pumpWidget(
           localizedTestApp(
             home: Scaffold(
@@ -340,6 +341,7 @@ void main() {
           ),
         );
         expect(find.byType(FilledButton), findsNothing);
+        expect(find.text('Read Aloud'), findsNothing);
 
         // Opened individual post page (ThreadScreen) shows it above StatusAuthorHeader.
         await tester.pumpWidget(
@@ -351,6 +353,7 @@ void main() {
 
         final topReadAloudFinder = find.byType(FilledButton);
         expect(topReadAloudFinder, findsOneWidget);
+        expect(find.text('Read Aloud'), findsOneWidget);
         expect(
           find.descendant(
             of: topReadAloudFinder,

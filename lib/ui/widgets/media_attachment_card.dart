@@ -17,7 +17,7 @@ import 'cached_network_image_provider.dart';
 import 'linkified_text.dart';
 
 /// Displays a timeline media attachment with ALT TEXT PROVIDED / NO ALT TEXT status,
-/// expandable readable alt-text box, on-demand "Describe with AI" button, and "Read Aloud" TTS.
+/// expandable readable alt-text box, and on-demand "Describe with AI" button.
 class MediaAttachmentCard extends StatefulWidget {
   const MediaAttachmentCard({
     super.key,
@@ -25,7 +25,6 @@ class MediaAttachmentCard extends StatefulWidget {
     required this.app,
     this.postContext,
     this.translatedAltText,
-    this.readAloudLanguage,
   });
 
   final MastodonMediaAttachment attachment;
@@ -35,11 +34,6 @@ class MediaAttachmentCard extends StatefulWidget {
   /// Optional translated alt-text displayed in place of the author's original
   /// alt-text when the parent post is showing a translation.
   final String? translatedAltText;
-
-  /// Language of the author's (or translated) alt-text, as resolved by the
-  /// parent post, so read-aloud picks the right voice. Falls back to the
-  /// app's caption language, which is also what AI-generated alt-text uses.
-  final String? readAloudLanguage;
 
   @override
   State<MediaAttachmentCard> createState() => _MediaAttachmentCardState();
@@ -60,11 +54,7 @@ class _MediaAttachmentCardState extends State<MediaAttachmentCard> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([
-        widget.app.mediaAi,
-        widget.app.tts,
-        widget.app,
-      ]),
+      listenable: Listenable.merge([widget.app.mediaAi, widget.app]),
       builder: (context, _) {
         final att = widget.attachment;
         final fedi = context.fediColors;
@@ -82,8 +72,6 @@ class _MediaAttachmentCardState extends State<MediaAttachmentCard> {
 
         final effectiveAlt = aiAlt ?? displayedAuthorAlt;
         final hasAnyAlt = effectiveAlt.isNotEmpty;
-        final ttsKey = 'timeline_media_${att.id}';
-        final isSpeaking = widget.app.tts.isSpeakingKey(ttsKey);
 
         void openFullScreen() {
           final fullUrl = att.url.isNotEmpty ? att.url : att.bestPreviewUrl;
@@ -109,16 +97,6 @@ class _MediaAttachmentCardState extends State<MediaAttachmentCard> {
                 att,
                 postContext: widget.postContext,
               );
-
-        void toggleReadAloud() => widget.app.tts.toggleSpeak(
-          key: ttsKey,
-          text: effectiveAlt,
-          // AI captions are generated in the app's caption language.
-          languageName: aiAlt == null
-              ? (widget.readAloudLanguage ?? widget.app.settings.language)
-              : widget.app.settings.language,
-          speechRate: widget.app.settings.ttsSpeechRate,
-        );
 
         return Container(
           margin: const EdgeInsets.only(top: 8),
@@ -338,70 +316,44 @@ class _MediaAttachmentCardState extends State<MediaAttachmentCard> {
                   ),
                 ),
 
-              // Action buttons: Describe with AI / Re-Describe with AI & Read Aloud
-              if (widget.app.settings.isAiEnabled || hasAnyAlt)
+              // Action button: Describe with AI / Re-Describe with AI
+              if (widget.app.settings.isAiEnabled)
                 Padding(
                   padding: const EdgeInsets.all(8),
                   child: Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      if (widget.app.settings.isAiEnabled)
-                        AccessibleButtonSemantics(
-                          onTap: describe,
-                          label: isDescribing
-                              ? l10n.mediaDescribingSemantics
-                              : (aiAlt != null || att.hasAltText
-                                    ? l10n.mediaRedescribeSemantics
-                                    : l10n.mediaDescribeSemantics),
-                          child: AccessibleTip(
-                            message: l10n.mediaDescribeTip,
-                            child: OutlinedButton.icon(
-                              onPressed: describe,
-                              icon: isDescribing
-                                  ? const SizedBox(
-                                      width: 16,
-                                      height: 16,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
-                                    )
-                                  : const Icon(Icons.auto_awesome, size: 18),
-                              label: Text(
-                                isDescribing
-                                    ? l10n.mediaDescribingButton
-                                    : (aiAlt != null || att.hasAltText
-                                          ? l10n.mediaRedescribeButton
-                                          : l10n.mediaDescribeButton),
-                              ),
+                      AccessibleButtonSemantics(
+                        onTap: describe,
+                        label: isDescribing
+                            ? l10n.mediaDescribingSemantics
+                            : (aiAlt != null || att.hasAltText
+                                  ? l10n.mediaRedescribeSemantics
+                                  : l10n.mediaDescribeSemantics),
+                        child: AccessibleTip(
+                          message: l10n.mediaDescribeTip,
+                          child: OutlinedButton.icon(
+                            onPressed: describe,
+                            icon: isDescribing
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.auto_awesome, size: 18),
+                            label: Text(
+                              isDescribing
+                                  ? l10n.mediaDescribingButton
+                                  : (aiAlt != null || att.hasAltText
+                                        ? l10n.mediaRedescribeButton
+                                        : l10n.mediaDescribeButton),
                             ),
                           ),
                         ),
-                      if (hasAnyAlt)
-                        AccessibleButtonSemantics(
-                          toggled: isSpeaking,
-                          label: isSpeaking
-                              ? l10n.mediaStopReadingSemantics
-                              : l10n.mediaReadAloudSemantics,
-                          onTap: toggleReadAloud,
-                          child: AccessibleTip(
-                            message: isSpeaking
-                                ? l10n.mediaStopReadingTip
-                                : l10n.mediaReadAloudTip,
-                            child: OutlinedButton.icon(
-                              onPressed: toggleReadAloud,
-                              icon: Icon(
-                                isSpeaking ? Icons.stop : Icons.volume_up,
-                                size: 18,
-                              ),
-                              label: Text(
-                                isSpeaking
-                                    ? l10n.mediaStopReadingButton
-                                    : l10n.mediaReadAloudButton,
-                              ),
-                            ),
-                          ),
-                        ),
+                      ),
                     ],
                   ),
                 ),

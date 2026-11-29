@@ -28,7 +28,7 @@ import 'status_header_parts.dart';
 /// - Clickable user avatar, display name, and handle (including boost banner)
 /// - Clickable relative timestamp permalink in the upper-right corner
 /// - Embedded `RE: <url>` / native quoted post window displayed above the reply
-/// - On-demand AI alt-text description & Read Aloud on media
+/// - On-demand AI alt-text description on media
 /// - Reply, Boost, Favorite, Bookmark, Thread, Edit (own posts), and Delete (own posts)
 class StatusCard extends StatefulWidget {
   const StatusCard({
@@ -582,7 +582,6 @@ class _StatusCardState extends State<StatusCard> {
                     translatedAltText: _showingTranslation
                         ? _translationResult?.translatedAltTexts[media.id]
                         : null,
-                    readAloudLanguage: _resolveReadAloudLanguage(),
                   ),
               ],
 

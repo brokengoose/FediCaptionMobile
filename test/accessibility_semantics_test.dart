@@ -203,34 +203,75 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('MediaAttachmentCard read-aloud button reports toggled state', (
-      tester,
-    ) async {
-      final handle = tester.ensureSemantics();
-      final app = AppController();
-      addTearDown(app.dispose);
+    testWidgets(
+      'MediaAttachmentCard omits Read Aloud and StatusCard top Read Aloud reports toggled state',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        final app = AppController();
+        addTearDown(app.dispose);
+        final post = _post(withMedia: true);
 
-      await tester.pumpWidget(
-        localizedTestApp(
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: MediaAttachmentCard(
-                attachment: _post(withMedia: true).mediaAttachments.single,
-                app: app,
+        await tester.pumpWidget(
+          localizedTestApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: MediaAttachmentCard(
+                  attachment: post.mediaAttachments.single,
+                  app: app,
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pump();
+        );
+        await tester.pump();
 
-      expect(_buttonProblems(tester), isEmpty);
-      expect(
-        tester.getSemantics(find.bySemanticsLabel('Read alt text aloud')),
-        isSemantics(isButton: true, hasTapAction: true, hasToggledState: true),
-      );
-      handle.dispose();
-    });
+        expect(find.text('Read Aloud'), findsNothing);
+        expect(find.bySemanticsLabel('Read alt text aloud'), findsNothing);
+        expect(_buttonProblems(tester), isEmpty);
+        expect(
+          tester.getSemantics(find.bySemanticsLabel('Collapse alt text box')),
+          isSemantics(
+            isButton: true,
+            hasTapAction: true,
+            hasToggledState: true,
+          ),
+        );
+
+        await tester.pumpWidget(
+          localizedTestApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: StatusCard(
+                  status: post,
+                  app: app,
+                  enableReadAloud: true,
+                  onOpenProfile: (_) {},
+                  onOpenThread: (_) {},
+                  onReply: (_) {},
+                  onToggleBoost: (_) async {},
+                  onToggleFavorite: (_) async {},
+                  onToggleBookmark: (_) async {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(_buttonProblems(tester), isEmpty);
+        expect(
+          tester.getSemantics(
+            find.bySemanticsLabel('Read post and all alt text aloud'),
+          ),
+          isSemantics(
+            isButton: true,
+            hasTapAction: true,
+            hasToggledState: true,
+          ),
+        );
+        handle.dispose();
+      },
+    );
 
     testWidgets('UpdateBanner announces its text once', (tester) async {
       final handle = tester.ensureSemantics();
