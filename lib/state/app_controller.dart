@@ -3,6 +3,8 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
@@ -32,6 +34,16 @@ import 'quote_cache_controller.dart';
 import 'timeline_cache_controller.dart';
 import 'timeline_media_ai_controller.dart';
 
+/// Signature matching `FlutterWebAuth2.authenticate` for testing.
+typedef OAuthAuthenticateCallback = Future<String> Function({
+  required String url,
+  required String callbackUrlScheme,
+  required FlutterWebAuth2Options options,
+});
+
+/// Returns an available loopback TCP port for temporary RFC 8252 OAuth callbacks.
+typedef LoopbackPortPicker = Future<int> Function();
+
 /// Top-level application state coordinator for authentication, settings,
 /// AI model discovery, on-device AI status, and GitHub update checks.
 ///
@@ -50,6 +62,9 @@ class AppController extends ChangeNotifier {
     UpdateCheckService? updateCheckService,
     TtsService? ttsService,
     ThemeController? themeController,
+    OAuthAuthenticateCallback? oauthAuthenticate,
+    LoopbackPortPicker? loopbackPortPicker,
+    this._useLoopbackOAuthOverride,
   }) : storage = storageService ?? StorageService(),
        mastodon = mastodonService ?? MastodonService(),
        _ownsMastodon = mastodonService == null,
@@ -59,7 +74,9 @@ class AppController extends ChangeNotifier {
        updateChecker = updateCheckService ?? UpdateCheckService(),
        _ownsUpdateChecker = updateCheckService == null,
        tts = ttsService ?? TtsService(),
-       themeController = themeController ?? ThemeController() {
+       themeController = themeController ?? ThemeController(),
+       _oauthAuthenticate = oauthAuthenticate ?? _defaultOAuthAuthenticate,
+       _loopbackPortPicker = loopbackPortPicker ?? _defaultPickLoopbackPort {
     _ownsAiProvider = aiProviderService == null;
     aiProvider =
         aiProviderService ?? AiProviderService(onDeviceAiService: onDeviceAi);
@@ -110,6 +127,9 @@ class AppController extends ChangeNotifier {
   final bool _ownsUpdateChecker;
   final TtsService tts;
   final ThemeController themeController;
+  final OAuthAuthenticateCallback _oauthAuthenticate;
+  final LoopbackPortPicker _loopbackPortPicker;
+  final bool? _useLoopbackOAuthOverride;
   late final QuoteCacheController quoteCache;
   late final TimelineCacheController timelineCache;
   late final TimelineMediaAiController mediaAi;
@@ -435,6 +455,11 @@ class AppController extends ChangeNotifier {
 
   /// Authenticates via Mastodon OAuth 2.0 (`ASWebAuthenticationSession` / Custom Tabs).
   Future<bool> loginWithOAuth(String rawInstanceUrl) async {
+    if (MastodonService.isInsecureInstanceUrl(rawInstanceUrl)) {
+      _authError = l10n.authErrorHttpsRequired;
+      _safeNotify();
+      return false;
+    }
     final instanceUrl = MastodonService.normalizeInstanceUrl(rawInstanceUrl);
     if (instanceUrl.isEmpty) {
       _authError = l10n.authErrorInvalidInstance;
@@ -448,17 +473,27 @@ class AppController extends ChangeNotifier {
 
     try {
       // On Windows & Linux, launch the user's default system browser with a
-      // temporary RFC 8252 loopback listener (no Edge WebView2 required).
+      // temporary RFC 8252 loopback listener (no Edge WebView2 required) on an
+      // ephemeral port and verify a random OAuth state nonce on all platforms.
       final useSystemBrowserLoopback =
-          !kIsWeb &&
-          (defaultTargetPlatform == TargetPlatform.windows ||
-              defaultTargetPlatform == TargetPlatform.linux);
-      final redirectUri = useSystemBrowserLoopback
-          ? AppConstants.desktopLoopbackOAuthRedirectUri
-          : AppConstants.oauthRedirectUri;
-      final callbackScheme = useSystemBrowserLoopback
-          ? AppConstants.desktopLoopbackOAuthOrigin
-          : AppConstants.oauthCallbackScheme;
+          _useLoopbackOAuthOverride ??
+          (!kIsWeb &&
+              (defaultTargetPlatform == TargetPlatform.windows ||
+                  defaultTargetPlatform == TargetPlatform.linux));
+      final String redirectUri;
+      final String callbackScheme;
+      if (useSystemBrowserLoopback) {
+        final loopbackPort = await _loopbackPortPicker();
+        redirectUri = AppConstants.desktopLoopbackOAuthRedirectUriForPort(
+          loopbackPort,
+        );
+        callbackScheme = AppConstants.desktopLoopbackOAuthOriginForPort(
+          loopbackPort,
+        );
+      } else {
+        redirectUri = AppConstants.oauthRedirectUri;
+        callbackScheme = AppConstants.oauthCallbackScheme;
+      }
       final authOptions = useSystemBrowserLoopback
           ? FlutterWebAuth2Options(
               useWebview: false,
@@ -466,38 +501,62 @@ class AppController extends ChangeNotifier {
             )
           : const FlutterWebAuth2Options();
 
-      // Reuse cached OAuth app credentials per instance + redirect URI to avoid
-      // creating orphaned duplicate rows in Mastodon's oauth_applications table.
-      var appCreds = await storage.loadOAuthAppCredentials(
-        instanceUrl,
-        redirectUri: redirectUri,
-      );
-      final usedCachedApp = appCreds != null;
-      if (appCreds == null) {
+      final OAuthAppCredentials appCreds;
+      final bool usedCachedApp;
+      if (useSystemBrowserLoopback) {
+        // Ephemeral loopback ports change per login, and Mastodon Doorkeeper
+        // requires an exact redirect_uri match, so register directly without
+        // storing single-use port-specific credentials in secure storage.
         appCreds = await mastodon.registerOAuthApp(
           instanceUrl,
           redirectUri: redirectUri,
         );
-        await storage.saveOAuthAppCredentials(
+        usedCachedApp = false;
+      } else {
+        // Reuse cached OAuth app credentials per instance + redirect URI to
+        // avoid creating orphaned duplicate rows in Mastodon's oauth_applications.
+        final cached = await storage.loadOAuthAppCredentials(
           instanceUrl,
-          appCreds,
           redirectUri: redirectUri,
         );
+        if (cached != null) {
+          appCreds = cached;
+          usedCachedApp = true;
+        } else {
+          appCreds = await mastodon.registerOAuthApp(
+            instanceUrl,
+            redirectUri: redirectUri,
+          );
+          await storage.saveOAuthAppCredentials(
+            instanceUrl,
+            appCreds,
+            redirectUri: redirectUri,
+          );
+          usedCachedApp = false;
+        }
       }
 
+      final expectedState = _generateOAuthState();
       final authUri = mastodon.buildAuthorizeUrl(
         instanceUrl: instanceUrl,
         clientId: appCreds.clientId,
         redirectUri: redirectUri,
+        state: expectedState,
       );
 
-      final callbackResult = await FlutterWebAuth2.authenticate(
+      final callbackResult = await _oauthAuthenticate(
         url: authUri.toString(),
         callbackUrlScheme: callbackScheme,
         options: authOptions,
       );
 
       final callbackUri = Uri.parse(callbackResult);
+      final returnedState = callbackUri.queryParameters['state'];
+      if (returnedState == null ||
+          !_constantTimeEquals(returnedState, expectedState)) {
+        throw MastodonApiException(l10n.authErrorStateMismatch);
+      }
+
       final code = callbackUri.queryParameters['code'];
       if (code == null || code.isEmpty) {
         final err =
@@ -545,6 +604,11 @@ class AppController extends ChangeNotifier {
     required String rawInstanceUrl,
     required String accessToken,
   }) async {
+    if (MastodonService.isInsecureInstanceUrl(rawInstanceUrl)) {
+      _authError = l10n.authErrorHttpsRequired;
+      _safeNotify();
+      return false;
+    }
     final instanceUrl = MastodonService.normalizeInstanceUrl(rawInstanceUrl);
     final trimmedToken = accessToken.trim();
     if (instanceUrl.isEmpty || trimmedToken.isEmpty) {
@@ -943,6 +1007,48 @@ class AppController extends ChangeNotifier {
 </body>
 </html>
 ''';
+  }
+
+  static Future<String> _defaultOAuthAuthenticate({
+    required String url,
+    required String callbackUrlScheme,
+    required FlutterWebAuth2Options options,
+  }) {
+    return FlutterWebAuth2.authenticate(
+      url: url,
+      callbackUrlScheme: callbackUrlScheme,
+      options: options,
+    );
+  }
+
+  static Future<int> _defaultPickLoopbackPort() async {
+    final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    try {
+      return socket.port;
+    } finally {
+      await socket.close();
+    }
+  }
+
+  static String _generateOAuthState() {
+    final rng = Random.secure();
+    final bytes = Uint8List.fromList(
+      List<int>.generate(32, (_) => rng.nextInt(256)),
+    );
+    return base64UrlEncode(bytes).replaceAll('=', '');
+  }
+
+  static bool _constantTimeEquals(String a, String b) {
+    final aBytes = utf8.encode(a);
+    final bBytes = utf8.encode(b);
+    if (aBytes.length != bBytes.length) {
+      return false;
+    }
+    var diff = 0;
+    for (var i = 0; i < aBytes.length; i++) {
+      diff |= aBytes[i] ^ bBytes[i];
+    }
+    return diff == 0;
   }
 
   void _safeNotify() {

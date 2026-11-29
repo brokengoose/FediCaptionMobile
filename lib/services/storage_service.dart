@@ -472,7 +472,13 @@ class StorageService {
   }
 
   static String _instanceKey(String prefix, String instanceUrl) {
-    final normalized = MastodonService.normalizeInstanceUrl(instanceUrl)
+    var normalized = instanceUrl.trim();
+    if (normalized.isNotEmpty &&
+        !RegExp(r'^https?://', caseSensitive: false).hasMatch(normalized)) {
+      normalized = 'https://$normalized';
+    }
+    normalized = normalized
+        .replaceFirst(RegExp(r'/+$'), '')
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]'), '_');
     return '$prefix$normalized';

@@ -214,8 +214,8 @@ void main() {
       test(
         'surfaces server processing errors instead of a pending attachment',
         () async {
-          await expectLater(
-            upload(serviceWith([422])),
+          expect(
+            () => upload(serviceWith([422])),
             throwsA(
               isA<MastodonApiException>().having(
                 (e) => e.message,
@@ -224,6 +224,120 @@ void main() {
               ),
             ),
           );
+        },
+      );
+    });
+
+    group('HTTPS instance URL enforcement (H1)', () {
+      test(
+        'normalizes valid HTTPS hosts and rejects insecure/malformed inputs',
+        () {
+          expect(
+            MastodonService.normalizeInstanceUrl('mastodon.social'),
+            'https://mastodon.social',
+          );
+          expect(
+            MastodonService.normalizeInstanceUrl('HTTPS://Mastodon.Social/'),
+            'https://mastodon.social',
+          );
+          expect(
+            MastodonService.normalizeInstanceUrl(
+              'https://mastodon.example:8443/',
+            ),
+            'https://mastodon.example:8443',
+          );
+          expect(
+            MastodonService.normalizeInstanceUrl('https://mastodon.social:443'),
+            'https://mastodon.social',
+          );
+
+          expect(
+            MastodonService.isInsecureInstanceUrl('http://mastodon.example'),
+            isTrue,
+          );
+          expect(
+            MastodonService.isInsecureInstanceUrl('HTTP://mastodon.example'),
+            isTrue,
+          );
+          expect(
+            MastodonService.isInsecureInstanceUrl('https://mastodon.example'),
+            isFalse,
+          );
+
+          const rejected = [
+            'http://mastodon.example',
+            'HTTP://mastodon.example',
+            'ftp://mastodon.example',
+            'javascript:alert(1)',
+            'https://user:pass@mastodon.social',
+            'https://',
+            'https://mastodon.social?x=1',
+            'https://mastodon.social#frag',
+            'mastodon.social extra',
+            '',
+          ];
+          for (final raw in rejected) {
+            expect(
+              MastodonService.normalizeInstanceUrl(raw),
+              isEmpty,
+              reason: 'Expected "$raw" to be rejected',
+            );
+          }
+        },
+      );
+
+      test(
+        'refuses Mastodon API calls over http:// before hitting HTTP client',
+        () async {
+          var httpCalls = 0;
+          final service = MastodonService(
+            client: MockClient((_) async {
+              httpCalls++;
+              return http.Response('{}', 200);
+            }),
+          );
+          final tmp = await Directory.systemTemp.createTemp('fcm_h1');
+          addTearDown(() => tmp.delete(recursive: true));
+          final file = File('${tmp.path}/img.png');
+          await file.writeAsBytes(const [1, 2, 3, 4]);
+
+          Future<void> expectRejected(Future<Object?> Function() fn) async {
+            await expectLater(fn(), throwsA(isA<MastodonApiException>()));
+          }
+
+          await expectRejected(
+            () => service.registerOAuthApp('http://mastodon.example'),
+          );
+          await expectRejected(
+            () => service.exchangeOAuthCode(
+              instanceUrl: 'http://mastodon.example',
+              clientId: 'cid',
+              clientSecret: 'csec',
+              code: 'code',
+            ),
+          );
+          await expectRejected(
+            () => service.verifyCredentials(
+              instanceUrl: 'http://mastodon.example',
+              accessToken: 'tok',
+            ),
+          );
+          await expectRejected(
+            () => service.fetchRelationship(
+              instanceUrl: 'http://mastodon.example',
+              accessToken: 'tok',
+              accountId: '42',
+            ),
+          );
+          await expectRejected(
+            () => service.uploadMedia(
+              instanceUrl: 'http://mastodon.example',
+              accessToken: 'tok',
+              filePath: file.path,
+            ),
+          );
+
+          expect(httpCalls, 0);
         },
       );
     });

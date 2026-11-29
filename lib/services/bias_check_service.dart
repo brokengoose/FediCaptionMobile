@@ -56,6 +56,7 @@ class BiasCheckService {
       input.referencedStatuses,
     );
     final externalLinks = <LinkedPageExcerpt>[];
+    final skippedInternalLinks = <String>[];
 
     var fetchedCount = 0;
     for (final url in urls) {
@@ -78,9 +79,11 @@ class BiasCheckService {
         }
       }
 
-      final excerpt = await _linkPreviewFetcher.fetch(url);
-      if (excerpt != null) {
-        externalLinks.add(excerpt);
+      final previewResult = await _linkPreviewFetcher.fetchWithStatus(url);
+      if (previewResult.skippedInternalAddress) {
+        skippedInternalLinks.add(url);
+      } else if (previewResult.excerpt != null) {
+        externalLinks.add(previewResult.excerpt!);
         fetchedCount++;
       }
     }
@@ -100,12 +103,16 @@ class BiasCheckService {
     final biasPack = LanguagePackRegistry.biasPackFor(effectiveContentLang);
 
     // Always compute local deterministic check so it can act as offline fallback or safety backstop.
-    final localResult = LocalBiasHeuristics.evaluate(
-      input: enrichedInput,
-      links: externalLinks,
-      languageCode: effectiveContentLang,
-      pack: biasPack,
-      labels: labels,
+    final localResult = _withSkippedLinks(
+      LocalBiasHeuristics.evaluate(
+        input: enrichedInput,
+        links: externalLinks,
+        languageCode: effectiveContentLang,
+        pack: biasPack,
+        labels: labels,
+      ),
+      skippedInternalLinks,
+      labels,
     );
 
     // If user selected "No AI", return deterministic offline heuristics directly.
@@ -116,13 +123,20 @@ class BiasCheckService {
     final checkedComponents = _buildCheckedComponentsList(
       enrichedInput,
       externalLinks,
+      skippedInternalLinks: skippedInternalLinks,
       labels: labels,
     );
-    if (checkedComponents.isEmpty) {
+    final hasAnalyzableContent =
+        enrichedInput.postText.trim().isNotEmpty ||
+        enrichedInput.spoilerText.trim().isNotEmpty ||
+        enrichedInput.attachments.isNotEmpty ||
+        externalLinks.isNotEmpty ||
+        enrichedInput.referencedStatuses.isNotEmpty;
+    if (!hasAnalyzableContent) {
       return BiasCheckResult(
         hasBias: false,
         summary: labels.cleanSummary,
-        checkedComponents: const [],
+        checkedComponents: checkedComponents,
         findings: const [],
       );
     }
@@ -188,9 +202,30 @@ class BiasCheckService {
         'Avoid false positives on neutral discussions or anti-bias advocacy.$languageInstruction Respond ONLY with valid JSON.';
   }
 
+  BiasCheckResult _withSkippedLinks(
+    BiasCheckResult result,
+    List<String> skippedInternalLinks,
+    BiasComponentLabels labels,
+  ) {
+    if (skippedInternalLinks.isEmpty) return result;
+    return BiasCheckResult(
+      hasBias: result.hasBias,
+      summary: result.summary,
+      checkedComponents: [
+        ...result.checkedComponents,
+        for (final url in skippedInternalLinks)
+          labels.skippedInternalLinkLabel(url),
+      ],
+      findings: result.findings,
+      suggestedAlternateWording: result.suggestedAlternateWording,
+      usedLocalFallback: result.usedLocalFallback,
+    );
+  }
+
   List<String> _buildCheckedComponentsList(
     BiasCheckInput input,
     List<LinkedPageExcerpt> links, {
+    List<String> skippedInternalLinks = const [],
     required BiasComponentLabels labels,
   }) {
     return [
@@ -198,6 +233,8 @@ class BiasCheckService {
       if (input.spoilerText.trim().isNotEmpty) labels.contentWarning,
       for (final a in input.attachments) labels.attachmentLabel(a.index),
       for (final l in links) labels.linkLabel(l.url),
+      for (final url in skippedInternalLinks)
+        labels.skippedInternalLinkLabel(url),
       for (final r in input.referencedStatuses)
         labels.referencedMessageLabel(r.authorHandle),
     ];

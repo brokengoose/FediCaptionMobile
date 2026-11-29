@@ -31,7 +31,7 @@
   "loginExistingAccountWarningBody": "Signing in through FediCaption will not create a new account. You must already have an account on a Mastodon server. If you don't have one yet, you can create an account on your chosen Mastodon server's website.",
   "loginServerDomainLabel": "Mastodon Server Domain",
   "loginServerDomainHint": "mastodon.social",
-  "loginServerDomainHelper": "Enter your Mastodon, Glitch-soc, Hometown, Pleroma, or Akkoma server.",
+  "loginServerDomainHelper": "Enter your HTTPS Mastodon, Glitch-soc, Hometown, Pleroma, or Akkoma server.",
   "loginSigningIn": "Signing in…",
   "loginSignInOAuth": "Sign in with Mastodon (OAuth 2.0)",
   "loginTokenFallbackTitle": "Direct Access Token Fallback",
@@ -47,7 +47,9 @@
   "oauthLandingBody": "Authorization succeeded. You can close this browser tab and return to FediCaption.",
 
   "authErrorInvalidInstance": "Please enter a valid Mastodon server domain (e.g. mastodon.social).",
+  "authErrorHttpsRequired": "Encrypted HTTPS is required for Mastodon servers. Enter your server domain or an https:// URL.",
   "authErrorCancelled": "Authorization was cancelled.",
+  "authErrorStateMismatch": "Sign-in response did not match this login request. Please try signing in again.",
   "authErrorMissingInstanceAndToken": "Both server URL and access token are required.",
   "authErrorExpiredSession": "Saved session expired or server unreachable: {error}",
   "@authErrorExpiredSession": {
@@ -1142,6 +1144,12 @@
   },
   "biasComponentLink": "Link ({url})",
   "@biasComponentLink": {
+    "placeholders": {
+      "url": {"type": "String"}
+    }
+  },
+  "biasComponentSkippedInternalLink": "Skipped internal address ({url})",
+  "@biasComponentSkippedInternalLink": {
     "placeholders": {
       "url": {"type": "String"}
     }

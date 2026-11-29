@@ -57,6 +57,7 @@ class BiasComponentLabels {
     required this.contentWarning,
     required this._attachmentLabel,
     required this._linkLabel,
+    this._skippedInternalLinkLabel = _defaultSkippedInternalLinkLabel,
     required this._referencedMessageLabel,
     required this.cleanSummary,
     required this.localCleanSummary,
@@ -70,6 +71,7 @@ class BiasComponentLabels {
       contentWarning = 'Content Warning',
       _attachmentLabel = _defaultAttachmentLabel,
       _linkLabel = _defaultLinkLabel,
+      _skippedInternalLinkLabel = _defaultSkippedInternalLinkLabel,
       _referencedMessageLabel = _defaultReferencedMessageLabel,
       cleanSummary = 'No racial or gender bias detected.',
       localCleanSummary = 'No racial or gender bias detected via local check.',
@@ -81,6 +83,7 @@ class BiasComponentLabels {
   final String contentWarning;
   final String Function(int index) _attachmentLabel;
   final String Function(String url) _linkLabel;
+  final String Function(String url) _skippedInternalLinkLabel;
   final String Function(String handle) _referencedMessageLabel;
   final String cleanSummary;
   final String localCleanSummary;
@@ -90,6 +93,7 @@ class BiasComponentLabels {
 
   String attachmentLabel(int index) => _attachmentLabel(index);
   String linkLabel(String url) => _linkLabel(url);
+  String skippedInternalLinkLabel(String url) => _skippedInternalLinkLabel(url);
   String referencedMessageLabel(String handle) =>
       _referencedMessageLabel(handle);
   String findingsSummary(String checkedLabel, int count) =>
@@ -99,6 +103,8 @@ class BiasComponentLabels {
 
   static String _defaultAttachmentLabel(int index) => 'Attachment $index';
   static String _defaultLinkLabel(String url) => 'Link ($url)';
+  static String _defaultSkippedInternalLinkLabel(String url) =>
+      'Skipped internal address ($url)';
   static String _defaultReferencedMessageLabel(String handle) =>
       'Referenced Message (@$handle)';
   static String _defaultFindingsSummary(String checkedLabel, int count) =>

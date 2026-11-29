@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import '../core/constants.dart';
+import '../core/url_security.dart';
 import '../models/mastodon_models.dart';
 import 'media_cache_service.dart';
 
@@ -113,17 +114,51 @@ class MastodonService {
     }
   }
 
+  /// Returns `true` when [raw] explicitly specifies an unencrypted `http://`
+  /// scheme for a Mastodon instance.
+  static bool isInsecureInstanceUrl(String raw) =>
+      RegExp(r'^http://', caseSensitive: false).hasMatch(raw.trim());
+
   /// Normalizes user input such as `mastodon.social` into `https://mastodon.social`.
+  /// Rejects non-HTTPS schemes (e.g. `http://`, `ftp://`, `javascript:`),
+  /// embedded credentials, queries, fragments, whitespace, and empty hosts.
   static String normalizeInstanceUrl(String raw) {
     var trimmed = raw.trim();
-    if (trimmed.isEmpty) return '';
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+    if (trimmed.isEmpty || RegExp(r'\s').hasMatch(trimmed)) return '';
+    if (RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(trimmed)) {
+      if (!RegExp(r'^https://', caseSensitive: false).hasMatch(trimmed)) {
+        return '';
+      }
+      trimmed = 'https://${trimmed.substring(8)}';
+    } else {
       trimmed = 'https://$trimmed';
     }
-    while (trimmed.endsWith('/')) {
-      trimmed = trimmed.substring(0, trimmed.length - 1);
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        uri.host.isEmpty ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment) {
+      return '';
     }
-    return trimmed;
+    final cleanPath = uri.path.replaceFirst(RegExp(r'/+$'), '');
+    return Uri(
+      scheme: 'https',
+      host: uri.host.toLowerCase(),
+      port: (uri.hasPort && uri.port != 443) ? uri.port : null,
+      path: cleanPath,
+    ).toString();
+  }
+
+  static String _requireHttpsBase(String instanceUrl) {
+    final base = normalizeInstanceUrl(instanceUrl);
+    if (base.isEmpty) {
+      throw const MastodonApiException(
+        'Mastodon server URL must use HTTPS (e.g. https://mastodon.social).',
+      );
+    }
+    return base;
   }
 
   /// Registers the OAuth 2.0 application with the Mastodon instance (`POST /api/v1/apps`),
@@ -156,6 +191,7 @@ class MastodonService {
     required String instanceUrl,
     required String clientId,
     String redirectUri = AppConstants.oauthRedirectUri,
+    String? state,
   }) {
     return _buildUri(
       instanceUrl,
@@ -165,6 +201,7 @@ class MastodonService {
         'scope': AppConstants.oauthScopes,
         'redirect_uri': redirectUri,
         'response_type': 'code',
+        if (state != null && state.isNotEmpty) 'state': state,
       },
     );
   }
@@ -377,7 +414,7 @@ class MastodonService {
     required String accountId,
     bool forceRefresh = false,
   }) async {
-    final base = normalizeInstanceUrl(instanceUrl);
+    final base = _requireHttpsBase(instanceUrl);
     final cacheKey = '$base|$accountId';
     if (!forceRefresh) {
       final cached = _relationshipCache[cacheKey];
@@ -567,7 +604,7 @@ class MastodonService {
     required String filePath,
     String? description,
   }) async {
-    final base = normalizeInstanceUrl(instanceUrl);
+    final base = _requireHttpsBase(instanceUrl);
     final file = File(filePath);
     if (!await file.exists()) {
       throw const MastodonApiException('Attachment file not found on device.');
@@ -787,20 +824,60 @@ class MastodonService {
       final cached = await MediaCacheService.instance.getOrFetch(mediaUrl);
       return (bytes: cached.bytes, mimeType: cached.mimeType);
     }
-    final res = await _client
-        .get(Uri.parse(mediaUrl), headers: _baseHeaders)
-        .timeout(const Duration(seconds: 25));
-    if (res.statusCode < 200 || res.statusCode >= 300) {
+    final parsed = Uri.tryParse(mediaUrl.trim());
+    if (parsed == null) {
+      throw const MastodonApiException('Invalid media URL.');
+    }
+    final (:response, :finalUri) = await UrlSecurity.sendWithValidatedRedirects(
+      client: _client,
+      uri: parsed,
+      headers: _baseHeaders,
+      requireHttps: true,
+      timeout: const Duration(seconds: 25),
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      await UrlSecurity.cancelResponseStream(response);
       throw MastodonApiException(
-        'Failed to download media (${res.statusCode})',
-        statusCode: res.statusCode,
+        'Failed to download media (${response.statusCode})',
+        statusCode: response.statusCode,
       );
     }
-    final contentType = (res.headers['content-type'] ?? 'image/jpeg')
+    if (!UrlSecurity.isAllowedMediaContentType(
+      response.headers['content-type'],
+    )) {
+      await UrlSecurity.cancelResponseStream(response);
+      throw MastodonApiException(
+        'Unsupported media content type (${response.headers['content-type']})',
+      );
+    }
+    final declaredLength = response.contentLength;
+    if (declaredLength != null &&
+        declaredLength > MediaCacheService.defaultMaxDownloadBytes) {
+      await UrlSecurity.cancelResponseStream(response);
+      throw MastodonApiException(
+        'Media exceeds maximum allowed size ($declaredLength bytes).',
+      );
+    }
+    final bytes = await UrlSecurity.readBoundedBytes(
+      response.stream,
+      maxBytes: MediaCacheService.defaultMaxDownloadBytes,
+      timeout: const Duration(seconds: 25),
+      uri: finalUri,
+    );
+    if (bytes.isEmpty) {
+      throw MastodonApiException(
+        'Failed to download media (${response.statusCode})',
+        statusCode: response.statusCode,
+      );
+    }
+    final contentType = (response.headers['content-type'] ?? 'image/jpeg')
         .split(';')
         .first
         .trim();
-    return (bytes: res.bodyBytes, mimeType: contentType);
+    return (
+      bytes: bytes,
+      mimeType: contentType.isEmpty ? 'image/jpeg' : contentType,
+    );
   }
 
   Uri _buildUri(
@@ -808,7 +885,7 @@ class MastodonService {
     String path, {
     Map<String, String>? queryParameters,
   }) {
-    final base = normalizeInstanceUrl(instanceUrl);
+    final base = _requireHttpsBase(instanceUrl);
     final uri = Uri.parse('$base$path');
     return queryParameters == null
         ? uri

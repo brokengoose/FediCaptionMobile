@@ -75,7 +75,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get loginServerDomainHelper =>
-      'Enter your Mastodon, Glitch-soc, Hometown, Pleroma, or Akkoma server.';
+      'Enter your HTTPS Mastodon, Glitch-soc, Hometown, Pleroma, or Akkoma server.';
 
   @override
   String get loginSigningIn => 'Signing in…';
@@ -120,7 +120,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Please enter a valid Mastodon server domain (e.g. mastodon.social).';
 
   @override
+  String get authErrorHttpsRequired =>
+      'Encrypted HTTPS is required for Mastodon servers. Enter your server domain or an https:// URL.';
+
+  @override
   String get authErrorCancelled => 'Authorization was cancelled.';
+
+  @override
+  String get authErrorStateMismatch =>
+      'Sign-in response did not match this login request. Please try signing in again.';
 
   @override
   String get authErrorMissingInstanceAndToken =>
@@ -1723,6 +1731,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String biasComponentLink(String url) {
     return 'Link ($url)';
+  }
+
+  @override
+  String biasComponentSkippedInternalLink(String url) {
+    return 'Skipped internal address ($url)';
   }
 
   @override

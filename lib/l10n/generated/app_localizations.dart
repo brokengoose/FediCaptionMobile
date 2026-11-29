@@ -214,7 +214,7 @@ abstract class AppLocalizations {
   /// No description provided for @loginServerDomainHelper.
   ///
   /// In en, this message translates to:
-  /// **'Enter your Mastodon, Glitch-soc, Hometown, Pleroma, or Akkoma server.'**
+  /// **'Enter your HTTPS Mastodon, Glitch-soc, Hometown, Pleroma, or Akkoma server.'**
   String get loginServerDomainHelper;
 
   /// No description provided for @loginSigningIn.
@@ -295,11 +295,23 @@ abstract class AppLocalizations {
   /// **'Please enter a valid Mastodon server domain (e.g. mastodon.social).'**
   String get authErrorInvalidInstance;
 
+  /// No description provided for @authErrorHttpsRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypted HTTPS is required for Mastodon servers. Enter your server domain or an https:// URL.'**
+  String get authErrorHttpsRequired;
+
   /// No description provided for @authErrorCancelled.
   ///
   /// In en, this message translates to:
   /// **'Authorization was cancelled.'**
   String get authErrorCancelled;
+
+  /// No description provided for @authErrorStateMismatch.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in response did not match this login request. Please try signing in again.'**
+  String get authErrorStateMismatch;
 
   /// No description provided for @authErrorMissingInstanceAndToken.
   ///
@@ -2629,6 +2641,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Link ({url})'**
   String biasComponentLink(String url);
+
+  /// No description provided for @biasComponentSkippedInternalLink.
+  ///
+  /// In en, this message translates to:
+  /// **'Skipped internal address ({url})'**
+  String biasComponentSkippedInternalLink(String url);
 
   /// No description provided for @biasComponentReferencedMessage.
   ///

@@ -4,17 +4,36 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
 import '../core/constants.dart';
+import '../core/url_security.dart';
 import '../models/bias_models.dart';
+
+/// Result of fetching a link preview for pre-post bias analysis, indicating
+/// whether the URL was skipped because it pointed at a local or private
+/// network address.
+class LinkPreviewFetchResult {
+  const LinkPreviewFetchResult({
+    this.excerpt,
+    this.skippedInternalAddress = false,
+  });
+
+  final LinkedPageExcerpt? excerpt;
+  final bool skippedInternalAddress;
+}
 
 /// Fetches external web pages linked in a draft post and extracts title,
 /// meta description, and a clean text excerpt for pre-post bias analysis.
 ///
-/// Server-friendly behavior:
+/// Server-friendly & SSRF-hardened behavior:
+/// - Blocks private, loopback, link-local, CGNAT, ULA, and reserved hosts/IPs
+///   before sending requests, resolves DNS to block private IPs, and validates
+///   every redirect hop manually
 /// - Streams response headers first and immediately aborts non-HTML/text files
 ///   (such as large PDFs, videos, or archives) without downloading the body
 /// - Caps downloaded body bytes at [maxDownloadBytes] (128 KB)
@@ -23,14 +42,23 @@ import '../models/bias_models.dart';
 class LinkPreviewFetcher {
   LinkPreviewFetcher({
     http.Client? client,
+    HostLookup? hostLookup,
     this.maxDownloadBytes = 128 * 1024,
     this.cacheTtl = const Duration(minutes: 15),
     this.maxCacheEntries = 60,
   }) : _client = client ?? http.Client(),
-       _ownsClient = client == null;
+       _ownsClient = client == null,
+       _hostLookup =
+           hostLookup ??
+           ((!kIsWeb &&
+                   client == null &&
+                   !Platform.environment.containsKey('FLUTTER_TEST'))
+               ? InternetAddress.lookup
+               : null);
 
   final http.Client _client;
   final bool _ownsClient;
+  final HostLookup? _hostLookup;
   final int maxDownloadBytes;
   final Duration cacheTtl;
   final int maxCacheEntries;
@@ -40,7 +68,7 @@ class LinkPreviewFetcher {
 
   final LinkedHashMap<
     String,
-    ({LinkedPageExcerpt? excerpt, DateTime fetchedAt})
+    ({LinkPreviewFetchResult result, DateTime fetchedAt})
   >
   _cache = LinkedHashMap();
 
@@ -53,10 +81,14 @@ class LinkPreviewFetcher {
   }
 
   Future<LinkedPageExcerpt?> fetch(String url) async {
+    return (await fetchWithStatus(url)).excerpt;
+  }
+
+  Future<LinkPreviewFetchResult> fetchWithStatus(String url) async {
     final trimmed = url.trim();
     final uri = Uri.tryParse(trimmed);
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
-      return null;
+      return const LinkPreviewFetchResult();
     }
 
     final cached = _cache[trimmed];
@@ -64,103 +96,78 @@ class LinkPreviewFetcher {
         DateTime.now().difference(cached.fetchedAt) < cacheTtl) {
       _cache.remove(trimmed);
       _cache[trimmed] = cached;
-      return cached.excerpt;
+      return cached.result;
     }
 
     try {
-      final request = http.Request('GET', uri)
-        ..headers.addAll(const {
+      final (
+        :response,
+        :finalUri,
+      ) = await UrlSecurity.sendWithValidatedRedirects(
+        client: _client,
+        uri: uri,
+        headers: const {
           'User-Agent':
               'FediCaption/${AppConstants.appVersion} (+${AppConstants.repositoryUrl})',
           'Accept':
               'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.1',
-        });
+        },
+        requireHttps: false,
+        timeout: const Duration(seconds: 8),
+        hostLookup: _hostLookup,
+      );
 
-      final streamed = await _client
-          .send(request)
-          .timeout(const Duration(seconds: 8));
-
-      if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-        await streamed.stream.drain<void>().catchError((_) {});
-        _putCache(trimmed, null);
-        return null;
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        await UrlSecurity.cancelResponseStream(response);
+        const empty = LinkPreviewFetchResult();
+        _putCache(trimmed, empty);
+        return empty;
       }
 
-      final contentType = (streamed.headers['content-type'] ?? '')
+      final contentType = (response.headers['content-type'] ?? '')
           .toLowerCase();
       if (contentType.isNotEmpty &&
           !contentType.contains('html') &&
           !contentType.contains('text/plain') &&
           !contentType.contains('xml')) {
         // Abort stream immediately without downloading non-text binaries.
-        final sub = streamed.stream.listen((_) {});
-        await sub.cancel();
-        _putCache(trimmed, null);
-        return null;
+        await UrlSecurity.cancelResponseStream(response);
+        const empty = LinkPreviewFetchResult();
+        _putCache(trimmed, empty);
+        return empty;
       }
 
-      final bytes = await _readBoundedBytes(streamed.stream, maxDownloadBytes);
+      final bytes = await UrlSecurity.readBoundedBytes(
+        response.stream,
+        maxBytes: maxDownloadBytes,
+        timeout: const Duration(seconds: 8),
+        throwOnExceed: false,
+        uri: finalUri,
+      );
       final rawString = utf8.decode(bytes, allowMalformed: true);
       final rawBody = rawString.length > _maxHtmlChars
           ? rawString.substring(0, _maxHtmlChars)
           : rawString;
 
       final excerpt = parseHtmlExcerpt(trimmed, rawBody);
-      _putCache(trimmed, excerpt);
-      return excerpt;
+      final result = LinkPreviewFetchResult(excerpt: excerpt);
+      _putCache(trimmed, result);
+      return result;
+    } on UnsafeUrlException catch (e) {
+      if (e.isInternalAddress) {
+        const skipped = LinkPreviewFetchResult(skippedInternalAddress: true);
+        _putCache(trimmed, skipped);
+        return skipped;
+      }
+      return const LinkPreviewFetchResult();
     } catch (_) {
-      return null;
+      return const LinkPreviewFetchResult();
     }
   }
 
-  Future<List<int>> _readBoundedBytes(http.ByteStream stream, int limit) async {
-    final buffer = <int>[];
-    final completer = Completer<List<int>>();
-    late StreamSubscription<List<int>> sub;
-
-    sub = stream.listen(
-      (chunk) {
-        final remaining = limit - buffer.length;
-        if (remaining <= 0) {
-          unawaited(sub.cancel());
-          if (!completer.isCompleted) completer.complete(buffer);
-          return;
-        }
-        if (chunk.length <= remaining) {
-          buffer.addAll(chunk);
-        } else {
-          buffer.addAll(chunk.sublist(0, remaining));
-          unawaited(sub.cancel());
-          if (!completer.isCompleted) completer.complete(buffer);
-        }
-      },
-      onDone: () {
-        if (!completer.isCompleted) completer.complete(buffer);
-      },
-      onError: (Object err) {
-        if (!completer.isCompleted) {
-          if (buffer.isNotEmpty) {
-            completer.complete(buffer);
-          } else {
-            completer.completeError(err);
-          }
-        }
-      },
-      cancelOnError: true,
-    );
-
-    return completer.future.timeout(
-      const Duration(seconds: 8),
-      onTimeout: () async {
-        await sub.cancel();
-        return buffer;
-      },
-    );
-  }
-
-  void _putCache(String url, LinkedPageExcerpt? excerpt) {
+  void _putCache(String url, LinkPreviewFetchResult result) {
     _cache.remove(url);
-    _cache[url] = (excerpt: excerpt, fetchedAt: DateTime.now());
+    _cache[url] = (result: result, fetchedAt: DateTime.now());
     while (_cache.length > maxCacheEntries) {
       _cache.remove(_cache.keys.first);
     }

@@ -73,6 +73,7 @@ BiasComponentLabels biasComponentLabelsFrom(AppLocalizations l10n) {
     contentWarning: l10n.biasComponentContentWarning,
     attachmentLabel: l10n.biasComponentAttachment,
     linkLabel: l10n.biasComponentLink,
+    skippedInternalLinkLabel: l10n.biasComponentSkippedInternalLink,
     referencedMessageLabel: l10n.biasComponentReferencedMessage,
     cleanSummary: l10n.biasSummaryClean,
     localCleanSummary: l10n.biasSummaryLocalClean,

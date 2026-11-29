@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../core/constants.dart';
+import '../core/url_security.dart';
 
 /// Cached remote media bytes and detected MIME type.
 class CachedMediaBytes {
@@ -32,19 +33,32 @@ class MediaCacheService {
   MediaCacheService({
     http.Client? client,
     Directory? cacheDirectory,
+    HostLookup? hostLookup,
     this.maxDiskBytes = 150 * 1024 * 1024, // 150 MB
+    this.maxDownloadBytes = defaultMaxDownloadBytes,
     this.maxAge = const Duration(days: 14),
     this.maxMemoryEntries = 48,
   }) : _client = client ?? http.Client(),
        _ownsClient = client == null,
-       _overrideDirectory = cacheDirectory;
+       _overrideDirectory = cacheDirectory,
+       _hostLookup =
+           hostLookup ??
+           ((!kIsWeb &&
+                   client == null &&
+                   !Platform.environment.containsKey('FLUTTER_TEST'))
+               ? InternetAddress.lookup
+               : null);
+
+  static const int defaultMaxDownloadBytes = 64 * 1024 * 1024; // 64 MB
 
   static final MediaCacheService instance = MediaCacheService();
 
   final http.Client _client;
   final bool _ownsClient;
   final Directory? _overrideDirectory;
+  final HostLookup? _hostLookup;
   final int maxDiskBytes;
+  final int maxDownloadBytes;
   final Duration maxAge;
   final int maxMemoryEntries;
 
@@ -64,6 +78,14 @@ class MediaCacheService {
     if (trimmed.isEmpty) {
       throw StateError('Media URL is empty.');
     }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) {
+      throw const UnsafeUrlException(
+        'Media URL is invalid.',
+        isInternalAddress: false,
+      );
+    }
+    await UrlSecurity.validatePublicUri(uri, requireHttps: true);
 
     // 1. Hot RAM LRU hit.
     final memHit = _memoryCache.remove(trimmed);
@@ -78,7 +100,7 @@ class MediaCacheService {
       return existingFlight;
     }
 
-    final future = _fetchAndCache(trimmed, timeout: timeout);
+    final future = _fetchAndCache(trimmed, uri: uri, timeout: timeout);
     _inFlight[trimmed] = future;
     try {
       return await future;
@@ -90,6 +112,7 @@ class MediaCacheService {
 
   Future<CachedMediaBytes> _fetchAndCache(
     String url, {
+    required Uri uri,
     required Duration timeout,
   }) async {
     // 2a. Check persistent disk cache first.
@@ -99,26 +122,64 @@ class MediaCacheService {
       return diskHit;
     }
 
-    // 2b. Download once from origin/CDN with an identifying User-Agent.
-    final uri = Uri.parse(url);
-    final res = await _client
-        .get(
-          uri,
-          headers: const {
-            'User-Agent':
-                'FediCaption/${AppConstants.appVersion} (+${AppConstants.repositoryUrl})',
-          },
-        )
-        .timeout(timeout);
+    // 2b. Download once from origin/CDN with SSRF checks and a hard byte cap.
+    final (:response, :finalUri) = await UrlSecurity.sendWithValidatedRedirects(
+      client: _client,
+      uri: uri,
+      headers: const {
+        'User-Agent':
+            'FediCaption/${AppConstants.appVersion} (+${AppConstants.repositoryUrl})',
+      },
+      requireHttps: true,
+      timeout: timeout,
+      hostLookup: _hostLookup,
+    );
 
-    if (res.statusCode < 200 ||
-        res.statusCode >= 300 ||
-        res.bodyBytes.isEmpty) {
-      throw HttpException('Failed to load media (${res.statusCode})', uri: uri);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      await UrlSecurity.cancelResponseStream(response);
+      throw HttpException(
+        'Failed to load media (${response.statusCode})',
+        uri: finalUri,
+      );
     }
 
-    final mimeType = _resolveMimeType(res.headers['content-type'], uri.path);
-    final result = CachedMediaBytes(bytes: res.bodyBytes, mimeType: mimeType);
+    if (!UrlSecurity.isAllowedMediaContentType(
+      response.headers['content-type'],
+    )) {
+      await UrlSecurity.cancelResponseStream(response);
+      throw HttpException(
+        'Unsupported media content type (${response.headers['content-type']})',
+        uri: finalUri,
+      );
+    }
+
+    final declaredLength = response.contentLength;
+    if (declaredLength != null && declaredLength > maxDownloadBytes) {
+      await UrlSecurity.cancelResponseStream(response);
+      throw HttpException(
+        'Media exceeds maximum allowed size ($declaredLength bytes)',
+        uri: finalUri,
+      );
+    }
+
+    final bytes = await UrlSecurity.readBoundedBytes(
+      response.stream,
+      maxBytes: maxDownloadBytes,
+      timeout: timeout,
+      uri: finalUri,
+    );
+    if (bytes.isEmpty) {
+      throw HttpException(
+        'Failed to load media (${response.statusCode})',
+        uri: finalUri,
+      );
+    }
+
+    final mimeType = _resolveMimeType(
+      response.headers['content-type'],
+      finalUri.path,
+    );
+    final result = CachedMediaBytes(bytes: bytes, mimeType: mimeType);
     _putMemory(url, result);
     await _writeToDisk(url, result);
     return result;

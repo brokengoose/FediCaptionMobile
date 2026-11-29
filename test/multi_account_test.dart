@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fedicaption_mobile/l10n/l10n.dart';
 import 'package:fedicaption_mobile/models/app_settings.dart';
 import 'package:fedicaption_mobile/models/mastodon_models.dart';
 import 'package:fedicaption_mobile/models/update_info.dart';
@@ -17,6 +18,8 @@ import 'package:fedicaption_mobile/ui/screens/home_shell.dart';
 import 'package:fedicaption_mobile/ui/widgets/account_switcher_sheet.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -769,6 +772,35 @@ void main() {
         await storage.loadCachedInstanceLimits('https://mastodon.social'),
         isNull,
       );
+    });
+
+    test('loginWithOAuth and loginWithAccessToken reject http:// URLs with '
+        'HTTPS error and make zero HTTP calls', () async {
+      SharedPreferences.setMockInitialValues({});
+      var httpCalls = 0;
+      final storage = StorageService(secureStorage: _InMemorySecureStorage());
+      final mastodon = MastodonService(
+        client: MockClient((_) async {
+          httpCalls++;
+          return http.Response('{}', 200);
+        }),
+      );
+      final app = build(storage, mastodon);
+      await app.initialize();
+
+      final expectedError = resolveAppLocalizations().authErrorHttpsRequired;
+
+      final oauthOk = await app.loginWithOAuth('http://mastodon.example');
+      expect(oauthOk, isFalse);
+      expect(app.authError, expectedError);
+
+      final tokenOk = await app.loginWithAccessToken(
+        rawInstanceUrl: 'HTTP://mastodon.example',
+        accessToken: 'tok-123',
+      );
+      expect(tokenOk, isFalse);
+      expect(app.authError, expectedError);
+      expect(httpCalls, 0);
     });
   });
 }
