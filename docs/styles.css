@@ -985,6 +985,24 @@ html[data-theme="high-contrast"] .release-dot {
   min-height: 44px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  list-style: none;
+}
+
+.download-notes summary::-webkit-details-marker {
+  display: none;
+}
+
+.download-notes summary::after {
+  content: "▸";
+  color: var(--primary);
+  font-size: 1rem;
+  transition: transform 0.15s ease;
+}
+
+.download-notes[open] summary::after {
+  transform: rotate(90deg);
 }
 
 .download-notes-content {
