@@ -55,11 +55,13 @@ jobs:
         shell: pwsh
         env:
           FLUTTER_VERSION: ${{ inputs.flutter-version }}
-          CACHE_HIT: ${{ steps.flutter-arm64-cache.outputs.cache-hit }}
         run: |
           $ErrorActionPreference = 'Stop'
           $flutterDir = Join-Path $env:USERPROFILE "flutter"
-          if ($env:CACHE_HIT -ne 'true') {
+          if (-not (Test-Path "$flutterDir\bin\flutter.bat")) {
+            if (Test-Path $flutterDir) {
+              Remove-Item -Path $flutterDir -Recurse -Force
+            }
             git clone -b $env:FLUTTER_VERSION --depth 1 https://github.com/flutter/flutter.git $flutterDir
           }
           "$flutterDir\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append

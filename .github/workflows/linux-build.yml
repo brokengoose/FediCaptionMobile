@@ -66,10 +66,10 @@ jobs:
         shell: bash
         env:
           FLUTTER_VERSION: ${{ inputs.flutter-version }}
-          CACHE_HIT: ${{ steps.flutter-arm64-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
-          if [[ "${CACHE_HIT}" != "true" ]]; then
+          if [[ ! -x "${HOME}/flutter/bin/flutter" ]]; then
+            rm -rf "${HOME}/flutter"
             git clone -b "${FLUTTER_VERSION}" --depth 1 https://github.com/flutter/flutter.git "${HOME}/flutter"
           fi
           echo "${HOME}/flutter/bin" >> "${GITHUB_PATH}"
