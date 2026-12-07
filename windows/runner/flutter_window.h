@@ -34,6 +34,10 @@ class FlutterWindow : public Win32Window {
   // Channel exposing Windows Trusted Root CAs to Dart's SecurityContext.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       cert_channel_;
+
+  // Channel exposing Windows user accent color and live colorization changes.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      system_colors_channel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

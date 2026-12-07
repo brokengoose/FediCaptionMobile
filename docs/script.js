@@ -19,17 +19,205 @@
   }
 
   /* -------------------------------------------------------------------------
-   * 1. Theme Switcher (Dark, Light, WCAG AAA High Contrast)
+   * 1. Theme Switcher (Dark, Light, WCAG AAA High Contrast) + OS Accent Color
    * ----------------------------------------------------------------------- */
   const themeButtons = Array.from(document.querySelectorAll("[data-theme-choice]"));
+  const ACCENT_CUSTOM_PROPS = [
+    "--primary",
+    "--on-primary",
+    "--primary-container",
+    "--on-primary-container",
+    "--banner-bg",
+    "--banner-fg",
+  ];
 
-  function detectPreferredTheme() {
+  function parseRgbString(str) {
+    if (!str) return null;
+    const match = str.match(
+      /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i
+    );
+    if (!match) return null;
+    const r = Math.round(Number(match[1]));
+    const g = Math.round(Number(match[2]));
+    const b = Math.round(Number(match[3]));
+    const aRaw = match[4];
+    let a = 1;
+    if (aRaw !== undefined) {
+      a = aRaw.endsWith("%") ? parseFloat(aRaw) / 100 : parseFloat(aRaw);
+    }
+    if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b) || a < 0.9) {
+      return null;
+    }
+    return { r, g, b };
+  }
+
+  function relativeLuminance(rgb) {
+    const channel = (v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b);
+  }
+
+  function contrastRatio(rgbA, rgbB) {
+    const l1 = relativeLuminance(rgbA);
+    const l2 = relativeLuminance(rgbB);
+    const lighter = Math.max(l1, l2);
+    const darker = Math.min(l1, l2);
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
+  function rgbToHsl(rgb) {
+    const r = rgb.r / 255;
+    const g = rgb.g / 255;
+    const b = rgb.b / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    let h = 0;
+    let s = 0;
+    if (max !== min) {
+      const d = max - min;
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      switch (max) {
+        case r:
+          h = (g - b) / d + (g < b ? 6 : 0);
+          break;
+        case g:
+          h = (b - r) / d + 2;
+          break;
+        default:
+          h = (r - g) / d + 4;
+      }
+      h /= 6;
+    }
+    return { h, s, l };
+  }
+
+  function hslToRgb(hsl) {
+    const { h, s, l } = hsl;
+    if (s === 0) {
+      const v = Math.round(l * 255);
+      return { r: v, g: v, b: v };
+    }
+    const hue2rgb = (p, q, t) => {
+      let tt = t;
+      if (tt < 0) tt += 1;
+      if (tt > 1) tt -= 1;
+      if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+      if (tt < 1 / 2) return q;
+      if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+      return p;
+    };
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    return {
+      r: Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+      g: Math.round(hue2rgb(p, q, h) * 255),
+      b: Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
+    };
+  }
+
+  function rgbCss(rgb) {
+    return "rgb(" + rgb.r + ", " + rgb.g + ", " + rgb.b + ")";
+  }
+
+  function ensureReadableAccent(rgb, bgRgb, isDark, minRatio) {
+    if (contrastRatio(rgb, bgRgb) >= minRatio) return rgb;
+    const hsl = rgbToHsl(rgb);
+    let best = rgb;
+    let bestRatio = contrastRatio(rgb, bgRgb);
+    for (let step = 1; step <= 26; step++) {
+      const nextL = isDark
+        ? Math.min(0.95, hsl.l + step * 0.032)
+        : Math.max(0.12, hsl.l - step * 0.032);
+      const candidate = hslToRgb({ h: hsl.h, s: hsl.s, l: nextL });
+      const ratio = contrastRatio(candidate, bgRgb);
+      if (ratio >= minRatio) return candidate;
+      if (ratio > bestRatio) {
+        best = candidate;
+        bestRatio = ratio;
+      }
+    }
+    return best;
+  }
+
+  function probeOsAccentColor() {
+    if (!window.CSS || !window.CSS.supports || !window.CSS.supports("color", "AccentColor")) {
+      return null;
+    }
+    if (!document.body) return null;
+    const probe = document.createElement("span");
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    probe.style.pointerEvents = "none";
+    probe.style.backgroundColor = "AccentColor";
+    document.body.appendChild(probe);
+    const computed = window.getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return parseRgbString(computed);
+  }
+
+  function clearSystemAccentOverrides() {
+    const rootStyle = document.documentElement.style;
+    ACCENT_CUSTOM_PROPS.forEach((prop) => rootStyle.removeProperty(prop));
+  }
+
+  function applySystemAccentForTheme(theme) {
+    // Keep WCAG AAA High Contrast on its audited fixed palette.
+    if (theme === "high-contrast") {
+      clearSystemAccentOverrides();
+      return;
+    }
+    if (window.matchMedia && window.matchMedia("(forced-colors: active)").matches) {
+      clearSystemAccentOverrides();
+      return;
+    }
+
+    const rawAccent = probeOsAccentColor();
+    if (!rawAccent) {
+      clearSystemAccentOverrides();
+      return;
+    }
+
+    const isDark = theme === "dark";
+    const bgRgb = isDark ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 };
+    const white = { r: 255, g: 255, b: 255 };
+    const black = { r: 0, g: 0, b: 0 };
+
+    const primaryRgb = ensureReadableAccent(rawAccent, bgRgb, isDark, 4.5);
+    const onPrimaryRgb =
+      contrastRatio(white, primaryRgb) >= contrastRatio(black, primaryRgb) ? white : black;
+
+    const hsl = rgbToHsl(rawAccent);
+    const containerRgb = hslToRgb({
+      h: hsl.h,
+      s: Math.min(hsl.s, 0.58),
+      l: isDark ? 0.22 : 0.9,
+    });
+    const onContainerRgb =
+      contrastRatio(white, containerRgb) >= contrastRatio(black, containerRgb) ? white : black;
+
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--primary", rgbCss(primaryRgb));
+    rootStyle.setProperty("--on-primary", rgbCss(onPrimaryRgb));
+    rootStyle.setProperty("--primary-container", rgbCss(containerRgb));
+    rootStyle.setProperty("--on-primary-container", rgbCss(onContainerRgb));
+    rootStyle.setProperty("--banner-bg", rgbCss(containerRgb));
+    rootStyle.setProperty("--banner-fg", rgbCss(onContainerRgb));
+  }
+
+  function getSavedTheme() {
     try {
       const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
       if (saved && VALID_THEMES.has(saved)) return saved;
     } catch (_) {
       // Ignore storage restrictions
     }
+    return null;
+  }
+
+  function detectOsTheme() {
     if (window.matchMedia && window.matchMedia("(prefers-contrast: more)").matches) {
       return "high-contrast";
     }
@@ -39,7 +227,12 @@
     return "dark";
   }
 
-  function applyTheme(theme, shouldAnnounce) {
+  function detectPreferredTheme() {
+    return getSavedTheme() || detectOsTheme();
+  }
+
+  function applyTheme(theme, options) {
+    const opts = options || {};
     const chosen = VALID_THEMES.has(theme) ? theme : "dark";
     document.documentElement.setAttribute("data-theme", chosen);
     const themeColorMeta = document.querySelector('meta[name="theme-color"]');
@@ -50,24 +243,45 @@
       const active = btn.getAttribute("data-theme-choice") === chosen;
       btn.setAttribute("aria-pressed", String(active));
     });
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, chosen);
-    } catch (_) {
-      // Ignore storage restrictions
+    applySystemAccentForTheme(chosen);
+    if (opts.persist) {
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, chosen);
+      } catch (_) {
+        // Ignore storage restrictions
+      }
     }
-    if (shouldAnnounce) {
+    if (opts.announce) {
       const label = chosen === "high-contrast" ? "WCAG AAA High Contrast" : chosen;
       announce("Theme switched to " + label + " mode.");
     }
   }
 
-  applyTheme(detectPreferredTheme(), false);
+  applyTheme(detectPreferredTheme(), { persist: false, announce: false });
 
   themeButtons.forEach((btn) => {
     btn.addEventListener("click", () => {
-      applyTheme(btn.getAttribute("data-theme-choice"), true);
+      applyTheme(btn.getAttribute("data-theme-choice"), { persist: true, announce: true });
     });
   });
+
+  // React live to OS light/dark and high-contrast preference changes when user
+  // has not explicitly overridden the theme in the header switcher.
+  if (window.matchMedia) {
+    const colorSchemeQuery = window.matchMedia("(prefers-color-scheme: light)");
+    const contrastQuery = window.matchMedia("(prefers-contrast: more)");
+    const onOsPreferenceChange = () => {
+      if (!getSavedTheme()) {
+        applyTheme(detectOsTheme(), { persist: false, announce: false });
+      } else {
+        applySystemAccentForTheme(document.documentElement.getAttribute("data-theme") || "dark");
+      }
+    };
+    if (colorSchemeQuery.addEventListener) {
+      colorSchemeQuery.addEventListener("change", onOsPreferenceChange);
+      contrastQuery.addEventListener("change", onOsPreferenceChange);
+    }
+  }
 
   /* -------------------------------------------------------------------------
    * 2. Smart OS Detection for Primary Hero Download CTA & Platform Highlight

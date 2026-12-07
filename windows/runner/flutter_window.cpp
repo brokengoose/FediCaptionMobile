@@ -1,5 +1,6 @@
 #include "flutter_window.h"
 
+#include <dwmapi.h>
 #include <wincrypt.h>
 
 #include <cstdint>
@@ -69,6 +70,35 @@ flutter::EncodableList LoadWindowsTrustedRootCerts() {
 
   ::CertCloseStore(store, 0);
   return certs;
+}
+
+flutter::EncodableValue ReadWindowsSystemColors() {
+  DWORD accent_abgr = 0;
+  DWORD size = sizeof(accent_abgr);
+  LONG reg_status = ::RegGetValueW(
+      HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM", L"AccentColor",
+      RRF_RT_REG_DWORD, nullptr, &accent_abgr, &size);
+
+  uint32_t argb = 0;
+  if (reg_status == ERROR_SUCCESS) {
+    uint32_t r = accent_abgr & 0xFFu;
+    uint32_t g = (accent_abgr >> 8) & 0xFFu;
+    uint32_t b = (accent_abgr >> 16) & 0xFFu;
+    argb = 0xFF000000u | (r << 16) | (g << 8) | b;
+  } else {
+    DWORD colorization = 0;
+    BOOL opaque_blend = FALSE;
+    if (SUCCEEDED(::DwmGetColorizationColor(&colorization, &opaque_blend))) {
+      argb = 0xFF000000u | (static_cast<uint32_t>(colorization) & 0x00FFFFFFu);
+    } else {
+      return flutter::EncodableValue();
+    }
+  }
+
+  flutter::EncodableMap map;
+  map[flutter::EncodableValue("accentColor")] =
+      flutter::EncodableValue(static_cast<int64_t>(argb));
+  return flutter::EncodableValue(std::move(map));
 }
 
 }  // namespace
@@ -195,6 +225,22 @@ bool FlutterWindow::OnCreate() {
         }
       });
 
+  system_colors_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "io.github.brokengoose.fedicaption/system_colors",
+          &flutter::StandardMethodCodec::GetInstance());
+  system_colors_channel_->SetMethodCallHandler(
+      [](const flutter::MethodCall<flutter::EncodableValue>& call,
+         std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+             result) {
+        if (call.method_name() == "getSystemColors") {
+          result->Success(ReadWindowsSystemColors());
+        } else {
+          result->NotImplemented();
+        }
+      });
+
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -210,6 +256,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  system_colors_channel_.reset();
   cert_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
@@ -235,6 +282,15 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
+      break;
+    case WM_DWMCOLORIZATIONCOLORCHANGED:
+    case WM_SETTINGCHANGE:
+      if (system_colors_channel_) {
+        auto payload =
+            std::make_unique<flutter::EncodableValue>(ReadWindowsSystemColors());
+        system_colors_channel_->InvokeMethod("systemColorsChanged",
+                                             std::move(payload));
+      }
       break;
   }
 

@@ -6,8 +6,11 @@
 // survives upstream default changes.
 // ignore_for_file: avoid_redundant_argument_values
 
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/system_color_service.dart';
 import '../constants.dart';
 
 /// Semantic theme extension for status badges, alt-text banners, and bias alerts.
@@ -96,7 +99,113 @@ class AppTheme {
     AppConstants.minTouchTargetSize,
   );
 
-  static ThemeData light() {
+  static ThemeData light({SystemColorPalette? systemPalette}) {
+    final dynamicScheme = systemPalette?.schemeFor(Brightness.light);
+    final accent = systemPalette?.accentFor(Brightness.light);
+
+    if (dynamicScheme != null) {
+      final scheme = ColorScheme.light(
+        primary: _ensureReadableAccent(
+          dynamicScheme.primary,
+          dynamicScheme.surface,
+        ),
+        onPrimary: _ensureReadableOnColor(
+          dynamicScheme.onPrimary,
+          _ensureReadableAccent(dynamicScheme.primary, dynamicScheme.surface),
+        ),
+        primaryContainer: dynamicScheme.primaryContainer,
+        onPrimaryContainer: _ensureReadableOnColor(
+          dynamicScheme.onPrimaryContainer,
+          dynamicScheme.primaryContainer,
+        ),
+        secondary: _ensureReadableAccent(
+          dynamicScheme.secondary,
+          dynamicScheme.surface,
+        ),
+        onSecondary: _ensureReadableOnColor(
+          dynamicScheme.onSecondary,
+          _ensureReadableAccent(dynamicScheme.secondary, dynamicScheme.surface),
+        ),
+        surface: dynamicScheme.surface,
+        onSurface: _ensureReadableOnColor(
+          dynamicScheme.onSurface,
+          dynamicScheme.surface,
+          minRatio: 7.0,
+        ),
+        surfaceContainerHighest: dynamicScheme.surfaceContainerHighest,
+        error: const Color(0xFFB3261E),
+        onError: Colors.white,
+        outline: dynamicScheme.outline,
+      );
+
+      return _buildTheme(
+        scheme: scheme,
+        borderWidth: 1.0,
+        extraColors: FediCaptionColors(
+          altPresentBg: const Color(0xFFE6F4EA),
+          altPresentFg: const Color(0xFF0D5C2B),
+          altMissingBg: const Color(0xFFFCE8E6),
+          altMissingFg: const Color(0xFFA50E0E),
+          biasWarningBg: const Color(0xFFFFF4E5),
+          biasWarningFg: const Color(0xFF7A3E00),
+          updateBannerBg: scheme.primaryContainer,
+          updateBannerFg: scheme.onPrimaryContainer,
+          cardBorder: dynamicScheme.cardBorder,
+          subtleText: _ensureReadableOnColor(
+            dynamicScheme.subtleText,
+            dynamicScheme.surface,
+          ),
+          isHighContrast: false,
+        ),
+      );
+    }
+
+    if (accent != null) {
+      final seeded = ColorScheme.fromSeed(
+        seedColor: accent,
+        brightness: Brightness.light,
+        secondary: systemPalette?.secondaryAccentColor,
+      );
+      const surface = Color(0xFFF8F9FC);
+      final primary = _ensureReadableAccent(seeded.primary, surface);
+      final secondary = _ensureReadableAccent(seeded.secondary, surface);
+      final scheme = ColorScheme.light(
+        primary: primary,
+        onPrimary: _ensureReadableOnColor(seeded.onPrimary, primary),
+        primaryContainer: seeded.primaryContainer,
+        onPrimaryContainer: _ensureReadableOnColor(
+          seeded.onPrimaryContainer,
+          seeded.primaryContainer,
+        ),
+        secondary: secondary,
+        onSecondary: _ensureReadableOnColor(seeded.onSecondary, secondary),
+        surface: surface,
+        onSurface: const Color(0xFF14171F),
+        surfaceContainerHighest: seeded.surfaceContainerHighest,
+        error: const Color(0xFFB3261E),
+        onError: Colors.white,
+        outline: const Color(0xFF6B7280),
+      );
+
+      return _buildTheme(
+        scheme: scheme,
+        borderWidth: 1.0,
+        extraColors: FediCaptionColors(
+          altPresentBg: const Color(0xFFE6F4EA),
+          altPresentFg: const Color(0xFF0D5C2B),
+          altMissingBg: const Color(0xFFFCE8E6),
+          altMissingFg: const Color(0xFFA50E0E),
+          biasWarningBg: const Color(0xFFFFF4E5),
+          biasWarningFg: const Color(0xFF7A3E00),
+          updateBannerBg: scheme.primaryContainer,
+          updateBannerFg: scheme.onPrimaryContainer,
+          cardBorder: const Color(0xFFD5DBE7),
+          subtleText: const Color(0xFF4B5563),
+          isHighContrast: false,
+        ),
+      );
+    }
+
     const scheme = ColorScheme.light(
       primary: Color(0xFF3E4EB8),
       onPrimary: Colors.white,
@@ -131,7 +240,112 @@ class AppTheme {
     );
   }
 
-  static ThemeData dark() {
+  static ThemeData dark({SystemColorPalette? systemPalette}) {
+    final dynamicScheme = systemPalette?.schemeFor(Brightness.dark);
+    final accent = systemPalette?.accentFor(Brightness.dark);
+
+    if (dynamicScheme != null) {
+      final primary = _ensureReadableAccent(
+        dynamicScheme.primary,
+        dynamicScheme.surface,
+      );
+      final secondary = _ensureReadableAccent(
+        dynamicScheme.secondary,
+        dynamicScheme.surface,
+      );
+      final scheme = ColorScheme.dark(
+        primary: primary,
+        onPrimary: _ensureReadableOnColor(dynamicScheme.onPrimary, primary),
+        primaryContainer: dynamicScheme.primaryContainer,
+        onPrimaryContainer: _ensureReadableOnColor(
+          dynamicScheme.onPrimaryContainer,
+          dynamicScheme.primaryContainer,
+        ),
+        secondary: secondary,
+        onSecondary: _ensureReadableOnColor(
+          dynamicScheme.onSecondary,
+          secondary,
+        ),
+        surface: dynamicScheme.surface,
+        onSurface: _ensureReadableOnColor(
+          dynamicScheme.onSurface,
+          dynamicScheme.surface,
+          minRatio: 7.0,
+        ),
+        surfaceContainerHighest: dynamicScheme.surfaceContainerHighest,
+        error: const Color(0xFFFFB4AB),
+        onError: const Color(0xFF690005),
+        outline: dynamicScheme.outline,
+      );
+
+      return _buildTheme(
+        scheme: scheme,
+        borderWidth: 1.0,
+        extraColors: FediCaptionColors(
+          altPresentBg: const Color(0xFF113821),
+          altPresentFg: const Color(0xFF8CE0A9),
+          altMissingBg: const Color(0xFF471515),
+          altMissingFg: const Color(0xFFFFB3B3),
+          biasWarningBg: const Color(0xFF3E2808),
+          biasWarningFg: const Color(0xFFFFD68A),
+          updateBannerBg: scheme.primaryContainer,
+          updateBannerFg: scheme.onPrimaryContainer,
+          cardBorder: dynamicScheme.cardBorder,
+          subtleText: _ensureReadableOnColor(
+            dynamicScheme.subtleText,
+            dynamicScheme.surface,
+          ),
+          isHighContrast: false,
+        ),
+      );
+    }
+
+    if (accent != null) {
+      final seeded = ColorScheme.fromSeed(
+        seedColor: accent,
+        brightness: Brightness.dark,
+        secondary: systemPalette?.secondaryAccentColor,
+      );
+      const surface = Color(0xFF12151E);
+      final primary = _ensureReadableAccent(seeded.primary, surface);
+      final secondary = _ensureReadableAccent(seeded.secondary, surface);
+      final scheme = ColorScheme.dark(
+        primary: primary,
+        onPrimary: _ensureReadableOnColor(seeded.onPrimary, primary),
+        primaryContainer: seeded.primaryContainer,
+        onPrimaryContainer: _ensureReadableOnColor(
+          seeded.onPrimaryContainer,
+          seeded.primaryContainer,
+        ),
+        secondary: secondary,
+        onSecondary: _ensureReadableOnColor(seeded.onSecondary, secondary),
+        surface: surface,
+        onSurface: const Color(0xFFF1F4F9),
+        surfaceContainerHighest: seeded.surfaceContainerHighest,
+        error: const Color(0xFFFFB4AB),
+        onError: const Color(0xFF690005),
+        outline: const Color(0xFF8C94A8),
+      );
+
+      return _buildTheme(
+        scheme: scheme,
+        borderWidth: 1.0,
+        extraColors: FediCaptionColors(
+          altPresentBg: const Color(0xFF113821),
+          altPresentFg: const Color(0xFF8CE0A9),
+          altMissingBg: const Color(0xFF471515),
+          altMissingFg: const Color(0xFFFFB3B3),
+          biasWarningBg: const Color(0xFF3E2808),
+          biasWarningFg: const Color(0xFFFFD68A),
+          updateBannerBg: scheme.primaryContainer,
+          updateBannerFg: scheme.onPrimaryContainer,
+          cardBorder: const Color(0xFF2E3548),
+          subtleText: const Color(0xFFB3BCCF),
+          isHighContrast: false,
+        ),
+      );
+    }
+
     const scheme = ColorScheme.dark(
       primary: Color(0xFF93A8FF),
       onPrimary: Color(0xFF0D1642),
@@ -164,6 +378,63 @@ class AppTheme {
         isHighContrast: false,
       ),
     );
+  }
+
+  /// Ensures a foreground color achieves at least [minRatio] WCAG contrast
+  /// against [background], falling back to black or white if needed.
+  static Color _ensureReadableOnColor(
+    Color candidate,
+    Color background, {
+    double minRatio = 4.5,
+  }) {
+    if (contrastRatio(candidate, background) >= minRatio) {
+      return candidate;
+    }
+    final whiteRatio = contrastRatio(Colors.white, background);
+    final blackRatio = contrastRatio(Colors.black, background);
+    return whiteRatio >= blackRatio ? Colors.white : Colors.black;
+  }
+
+  /// Gently adjusts lightness of a dynamic accent color when necessary so text
+  /// and icons using it over [surface] remain WCAG AA readable (>= 4.5:1).
+  static Color _ensureReadableAccent(
+    Color candidate,
+    Color surface, {
+    double minRatio = 4.5,
+  }) {
+    if (contrastRatio(candidate, surface) >= minRatio) {
+      return candidate;
+    }
+    final hsl = HSLColor.fromColor(candidate);
+    final surfaceIsDark = surface.computeLuminance() < 0.5;
+    var best = candidate;
+    var bestRatio = contrastRatio(candidate, surface);
+
+    for (var step = 1; step <= 24; step++) {
+      final delta = step * 0.035;
+      final nextLightness = surfaceIsDark
+          ? math.min(0.95, hsl.lightness + delta)
+          : math.max(0.12, hsl.lightness - delta);
+      final adjusted = hsl.withLightness(nextLightness).toColor();
+      final ratio = contrastRatio(adjusted, surface);
+      if (ratio >= minRatio) {
+        return adjusted;
+      }
+      if (ratio > bestRatio) {
+        best = adjusted;
+        bestRatio = ratio;
+      }
+    }
+    return best;
+  }
+
+  /// Computes WCAG 2.1 contrast ratio between two opaque colors (1.0 to 21.0).
+  static double contrastRatio(Color a, Color b) {
+    final l1 = a.computeLuminance();
+    final l2 = b.computeLuminance();
+    final lighter = math.max(l1, l2);
+    final darker = math.min(l1, l2);
+    return (lighter + 0.05) / (darker + 0.05);
   }
 
   /// WCAG AAA High Contrast Theme (>= 7:1 contrast ratio across text and controls).

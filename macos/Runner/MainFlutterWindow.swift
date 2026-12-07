@@ -22,6 +22,9 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger,
       window: self
     )
+    SystemColorsBridge.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
 
     super.awakeFromNib()
   }
@@ -229,3 +232,81 @@ private struct MacTranslationTaskView: View {
   }
 }
 #endif
+
+private final class SystemColorsBridge {
+  static let channelName = "io.github.brokengoose.fedicaption/system_colors"
+  private static var shared: SystemColorsBridge?
+
+  private let channel: FlutterMethodChannel
+  private var observer: NSObjectProtocol?
+
+  private init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: Self.channelName, binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "getSystemColors":
+        result(Self.readSystemColors())
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
+    observer = NotificationCenter.default.addObserver(
+      forName: NSColor.systemColorsDidChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      self?.channel.invokeMethod("systemColorsChanged", arguments: Self.readSystemColors())
+    }
+  }
+
+  deinit {
+    if let observer {
+      NotificationCenter.default.removeObserver(observer)
+    }
+  }
+
+  static func register(with messenger: FlutterBinaryMessenger) {
+    shared = SystemColorsBridge(messenger: messenger)
+  }
+
+  private static func readSystemColors() -> [String: Any]? {
+    let lightAccent = resolveAccentArgb(for: .aqua)
+    let darkAccent = resolveAccentArgb(for: .darkAqua)
+    let fallbackAccent = colorToArgb(NSColor.controlAccentColor)
+
+    var payload: [String: Any] = [:]
+    if let accent = lightAccent ?? darkAccent ?? fallbackAccent {
+      payload["accentColor"] = accent
+    }
+    if let lightAccent {
+      payload["lightAccentColor"] = lightAccent
+    }
+    if let darkAccent {
+      payload["darkAccentColor"] = darkAccent
+    }
+    return payload.isEmpty ? nil : payload
+  }
+
+  private static func resolveAccentArgb(for appearanceName: NSAppearance.Name) -> Int? {
+    guard let appearance = NSAppearance(named: appearanceName) else {
+      return nil
+    }
+    var resolved: Int?
+    appearance.performAsCurrentDrawingAppearance {
+      resolved = colorToArgb(NSColor.controlAccentColor)
+    }
+    return resolved
+  }
+
+  private static func colorToArgb(_ color: NSColor) -> Int? {
+    guard let rgb = color.usingColorSpace(.sRGB) else {
+      return nil
+    }
+    let a = Int((rgb.alphaComponent * 255.0).rounded()) & 0xFF
+    let r = Int((rgb.redComponent * 255.0).rounded()) & 0xFF
+    let g = Int((rgb.greenComponent * 255.0).rounded()) & 0xFF
+    let b = Int((rgb.blueComponent * 255.0).rounded()) & 0xFF
+    return (a << 24) | (r << 16) | (g << 8) | b
+  }
+}

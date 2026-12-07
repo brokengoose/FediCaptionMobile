@@ -1227,6 +1227,17 @@ html[data-theme="high-contrast"] .release-dot {
   }
 }
 
+@supports (color: AccentColor) {
+  :root,
+  html[data-theme="light"] {
+    accent-color: AccentColor;
+  }
+}
+
+html[data-theme="high-contrast"] {
+  accent-color: #ffff00;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -1237,5 +1248,39 @@ html[data-theme="high-contrast"] .release-dot {
   *::after {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Respect OS Forced Colors / Windows High Contrast mode */
+@media (forced-colors: active) {
+  :root,
+  html[data-theme="light"],
+  html[data-theme="high-contrast"] {
+    --bg: Canvas;
+    --bg-elevated: Canvas;
+    --bg-card: Canvas;
+    --bg-card-hover: Canvas;
+    --bg-subtle: Canvas;
+    --text: CanvasText;
+    --text-subtle: CanvasText;
+    --primary: Highlight;
+    --on-primary: HighlightText;
+    --primary-container: ButtonFace;
+    --on-primary-container: ButtonText;
+    --secondary: LinkText;
+    --border: CanvasText;
+    --border-strong: CanvasText;
+    --outline: CanvasText;
+    --border-width: 2px;
+    --header-bg: Canvas;
+  }
+
+  .btn,
+  .feature-card,
+  .download-card,
+  .trust-card,
+  .preview-shell,
+  .cta-banner {
+    forced-color-adjust: auto;
   }
 }
