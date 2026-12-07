@@ -345,7 +345,7 @@
   }
 
   /* -------------------------------------------------------------------------
-   * 3. Live GitHub Releases API Refresh (falls back gracefully to v1.0.0-beta.5)
+   * 3. Live GitHub Releases API Refresh (falls back gracefully to v1.0.0-beta.6)
    * ----------------------------------------------------------------------- */
   function formatBytes(bytes) {
     if (!bytes || typeof bytes !== "number") return "";
@@ -364,7 +364,7 @@
   }
 
   const fallbackAssets = collectFallbackAssets();
-  updateHeroDownloadForPlatform(fallbackAssets, "v1.0.0-beta.5");
+  updateHeroDownloadForPlatform(fallbackAssets, "v1.0.0-beta.6");
 
   fetch("https://api.github.com/repos/" + REPO + "/releases?per_page=1", {
     headers: { Accept: "application/vnd.github+json" },
@@ -420,7 +420,7 @@
       updateHeroDownloadForPlatform(urlMap, tag);
     })
     .catch(() => {
-      // Offline or rate-limited: fallback v1.0.0-beta.5 links remain active.
+      // Offline or rate-limited: fallback v1.0.0-beta.6 links remain active.
     });
 
   /* -------------------------------------------------------------------------
