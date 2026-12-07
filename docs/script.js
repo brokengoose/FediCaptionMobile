@@ -42,6 +42,10 @@
   function applyTheme(theme, shouldAnnounce) {
     const chosen = VALID_THEMES.has(theme) ? theme : "dark";
     document.documentElement.setAttribute("data-theme", chosen);
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute("content", chosen === "light" ? "#ffffff" : "#000000");
+    }
     themeButtons.forEach((btn) => {
       const active = btn.getAttribute("data-theme-choice") === chosen;
       btn.setAttribute("aria-pressed", String(active));
