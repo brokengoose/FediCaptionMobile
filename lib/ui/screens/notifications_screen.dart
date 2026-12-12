@@ -22,9 +22,14 @@ import '../widgets/linkified_text.dart';
 /// Displays Mastodon notifications (`GET /api/v1/notifications`) with clickable
 /// user avatars/handles, direct thread navigation, and infinite-scroll pagination.
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key, required this.app});
+  const NotificationsScreen({
+    super.key,
+    required this.app,
+    this.scrollToTopSignal = 0,
+  });
 
   final AppController app;
+  final int scrollToTopSignal;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -51,6 +56,21 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     _scrollController.addListener(_onScroll);
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
     _loadOrUseCache();
+  }
+
+  @override
+  void didUpdateWidget(covariant NotificationsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.scrollToTopSignal != oldWidget.scrollToTopSignal) {
+      _scrollToTop();
+    }
+  }
+
+  void _scrollToTop() {
+    if (_selectedIndex != null && _notifications.isNotEmpty) {
+      setState(() => _selectedIndex = 0);
+    }
+    KeyboardNavHelper.scrollToTop(_scrollController);
   }
 
   @override
@@ -118,12 +138,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           KeyboardNavHelper.scrollByPage(_scrollController, direction: 1),
       onPageUp: () =>
           KeyboardNavHelper.scrollByPage(_scrollController, direction: -1),
-      onScrollToTop: () {
-        if (_selectedIndex != null && _notifications.isNotEmpty) {
-          setState(() => _selectedIndex = 0);
-        }
-        KeyboardNavHelper.scrollToTop(_scrollController);
-      },
+      onScrollToTop: _scrollToTop,
       onOpen: () {
         final item = _selectedNotification;
         if (item == null) return;

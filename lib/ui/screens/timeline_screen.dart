@@ -22,10 +22,12 @@ class TimelineScreen extends StatefulWidget {
     super.key,
     required this.app,
     required this.timelineType,
+    this.scrollToTopSignal = 0,
   });
 
   final AppController app;
   final TimelineType timelineType;
+  final int scrollToTopSignal;
 
   @override
   State<TimelineScreen> createState() => _TimelineScreenState();
@@ -56,6 +58,21 @@ class _TimelineScreenState extends State<TimelineScreen> {
     _scrollController.addListener(_onScroll);
     HardwareKeyboard.instance.addHandler(_handleKeyEvent);
     _loadOrUseCache();
+  }
+
+  @override
+  void didUpdateWidget(covariant TimelineScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.scrollToTopSignal != oldWidget.scrollToTopSignal) {
+      _scrollToTop();
+    }
+  }
+
+  void _scrollToTop() {
+    if (_selectedIndex != null && _statuses.isNotEmpty) {
+      setState(() => _selectedIndex = 0);
+    }
+    KeyboardNavHelper.scrollToTop(_scrollController);
   }
 
   GlobalKey _keyForStatus(String id) =>
@@ -137,12 +154,7 @@ class _TimelineScreenState extends State<TimelineScreen> {
           KeyboardNavHelper.scrollByPage(_scrollController, direction: 1),
       onPageUp: () =>
           KeyboardNavHelper.scrollByPage(_scrollController, direction: -1),
-      onScrollToTop: () {
-        if (_selectedIndex != null && _statuses.isNotEmpty) {
-          setState(() => _selectedIndex = 0);
-        }
-        KeyboardNavHelper.scrollToTop(_scrollController);
-      },
+      onScrollToTop: _scrollToTop,
       onOpen: () {
         final st = _selectedStatus;
         if (st != null) _actions.openThread(context, st);

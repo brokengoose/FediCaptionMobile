@@ -40,7 +40,12 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
+  static const Duration _doubleTapTimeout = Duration(milliseconds: 500);
+
   TimelineType _selectedTimeline = TimelineType.home;
+  int _scrollToTopSignal = 0;
+  TimelineType? _pendingDoubleTapTimeline;
+  Timer? _doubleTapTimer;
 
   static const List<TimelineType> _primaryTabs = [
     TimelineType.home,
@@ -59,12 +64,42 @@ class _HomeShellState extends State<HomeShell> {
     TimelineType.myPosts,
   ];
 
+  void _clearPendingDoubleTap() {
+    _doubleTapTimer?.cancel();
+    _doubleTapTimer = null;
+    _pendingDoubleTapTimeline = null;
+  }
+
   void _selectTimeline(TimelineType type) {
+    _clearPendingDoubleTap();
+    if (_selectedTimeline == type) return;
     setState(() => _selectedTimeline = type);
     final l10n = context.l10n;
     AccessibilityAnnouncer.announce(
       l10n.homeAnnounceSwitchedTimeline(type.localizedFullTitle(l10n)),
     );
+  }
+
+  void _handleDestinationTapped(TimelineType type) {
+    final isPrimaryScrollTopTab = _primaryTabs.contains(type);
+    if (isPrimaryScrollTopTab &&
+        _selectedTimeline == type &&
+        _pendingDoubleTapTimeline == type) {
+      _clearPendingDoubleTap();
+      setState(() => _scrollToTopSignal++);
+      return;
+    }
+
+    if (_selectedTimeline != type) {
+      _selectTimeline(type);
+    } else {
+      _clearPendingDoubleTap();
+    }
+
+    if (isPrimaryScrollTopTab) {
+      _pendingDoubleTapTimeline = type;
+      _doubleTapTimer = Timer(_doubleTapTimeout, _clearPendingDoubleTap);
+    }
   }
 
   void _openComposer() {
@@ -95,6 +130,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   void dispose() {
+    _clearPendingDoubleTap();
     HardwareKeyboard.instance.removeHandler(_handleShellKeyEvent);
     KeyboardNavHelper.cancelGoChord();
     super.dispose();
@@ -224,6 +260,7 @@ class _HomeShellState extends State<HomeShell> {
                   ? NotificationsScreen(
                       key: ValueKey('notifications_$accountCacheSuffix'),
                       app: widget.app,
+                      scrollToTopSignal: _scrollToTopSignal,
                     )
                   : TimelineScreen(
                       // Type in the key: each timeline gets a fresh State so
@@ -234,6 +271,7 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                       app: widget.app,
                       timelineType: _selectedTimeline,
+                      scrollToTopSignal: _scrollToTopSignal,
                     ),
             ),
           ],
@@ -507,7 +545,7 @@ class _HomeShellState extends State<HomeShell> {
                       extended: isExtendedRail,
                       selectedIndex: desktopIndex >= 0 ? desktopIndex : 0,
                       onDestinationSelected: (idx) =>
-                          _selectTimeline(_desktopDestinations[idx]),
+                          _handleDestinationTapped(_desktopDestinations[idx]),
                       destinations: [
                         NavigationRailDestination(
                           icon: AccessibleTip(
@@ -625,7 +663,7 @@ class _HomeShellState extends State<HomeShell> {
               : NavigationBar(
                   selectedIndex: primaryIndex >= 0 ? primaryIndex : 0,
                   onDestinationSelected: (idx) =>
-                      _selectTimeline(_primaryTabs[idx]),
+                      _handleDestinationTapped(_primaryTabs[idx]),
                   destinations: [
                     NavigationDestination(
                       icon: const Icon(Icons.home_outlined),
